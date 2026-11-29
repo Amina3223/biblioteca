@@ -5,17 +5,13 @@ use App\Interfaces\Reservable;
 use InvalidArgumentException;
 
 /**
- * Classe DVD que representa un DVD de la biblioteca.
- * Hereta de Material i implementa la interfície Reservable.
+ * Classe DVD que hereta de Material i implementa Reservable.
  */
 class DVD extends Material implements Reservable
 {
-    private int $duracio; // en minuts
+    private int $duracio;
     private ?string $usuariReserva = null;
 
-    /**
-     * Constructor de DVD que crida al constructor pare i valida la duració.
-     */
     public function __construct(
         int $id,
         string $titol,
@@ -27,20 +23,14 @@ class DVD extends Material implements Reservable
         $this->setDuracio($duracio);
     }
 
-    /**
-     * Calcula la multa per retard a raó de 1.00 € per dia.
-     */
     public function calcularMulta(int $diesRetard): float
     {
-        return max(0, $diesRetard) * 1.00;
+        return $diesRetard * 1.00;
     }
 
-    /**
-     * Retorna el tipus de material exacte.
-     */
     public function getTipus(): string
     {
-        return 'DVD';
+        return "DVD";
     }
 
     public function getDuracio(): int
@@ -48,37 +38,28 @@ class DVD extends Material implements Reservable
         return $this->duracio;
     }
 
-    /**
-     * Estableix la duració amb validació (> 0).
-     */
     public function setDuracio(int $minuts): void
     {
         if ($minuts <= 0) {
-            throw new InvalidArgumentException("La duració ha de ser superior a 0 minuts.");
+            throw new InvalidArgumentException("La duració ha de ser superior a 0 minuts");
         }
         $this->duracio = $minuts;
     }
 
-    /**
-     * Retorna la duració formatejada (ex: 150 minuts -> "2h 30min").
-     */
     public function getDuracioFormatada(): string
     {
         $hores = intdiv($this->duracio, 60);
-        $minuts = $this->duracio % 60;
-        return "{$hores}h {$minuts}min";
+        $minutsRestants = $this->duracio % 60;
+        return "{$hores}h {$minutsRestants}min";
     }
-
-    // --- Implementació de la interfície Reservable ---
 
     public function reservar(string $nomUsuari): bool
     {
         if ($this->estaReservat()) {
             return false;
         }
-
         $this->usuariReserva = $nomUsuari;
-        $this->registrarAccio('reservat', "Reservat per {$nomUsuari}");
+        $this->registrarAccio("reservat", "Reservat per $nomUsuari");
         return true;
     }
 
@@ -87,10 +68,8 @@ class DVD extends Material implements Reservable
         if (!$this->estaReservat()) {
             return false;
         }
-
-        $usuariAnterior = $this->usuariReserva;
         $this->usuariReserva = null;
-        $this->registrarAccio('reserva_cancel·lada', "Reserva de {$usuariAnterior} cancel·lada");
+        $this->registrarAccio("reserva_cancel·lada");
         return true;
     }
 

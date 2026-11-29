@@ -1,7 +1,13 @@
 {
+    "name": "app/biblioteca",
+    "description": "Sistema de Gestió de Biblioteca Digital - POO PHP",
+    "type": "project",
     "autoload": {
         "psr-4": {
             "App\\": "src/"
         }
+    },
+    "require": {
+        "php": ">=8.0"
     }
 }

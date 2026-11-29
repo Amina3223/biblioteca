@@ -4,7 +4,7 @@ namespace App\Models;
 use App\Traits\Auditoria;
 
 /**
- * Classe abstracta base per a tots els materials de la biblioteca.
+ * Classe abstracta Material que representa qualsevol element de la biblioteca.
  */
 abstract class Material
 {
@@ -12,9 +12,6 @@ abstract class Material
 
     protected bool $disponible = true;
 
-    /**
-     * Constructor amb propietats promocionades de PHP 8.
-     */
     public function __construct(
         protected int $id,
         protected string $titol,
@@ -22,49 +19,31 @@ abstract class Material
         protected int $anyPublicacio
     ) {}
 
-    /**
-     * Calcula la multa acumulada segons els dies de retard.
-     */
     abstract public function calcularMulta(int $diesRetard): float;
-
-    /**
-     * Retorna el tipus concret de material ("Llibre", "Revista" o "DVD").
-     */
     abstract public function getTipus(): string;
 
-    /**
-     * Marca el material com a prestat si està disponible i registra l'acció.
-     */
     public function prestar(): bool
     {
-        if (!$this->disponible) {
-            return false;
+        if ($this->disponible) {
+            $this->disponible = false;
+            $this->registrarAccio("prestat");
+            return true;
         }
-
-        $this->disponible = false;
-        $this->registrarAccio('prestat', "Material #{$this->id} prestat");
-        return true;
+        return false;
     }
 
-    /**
-     * Marca el material com a disponible novament i registra l'acció.
-     */
     public function retornar(): void
     {
         $this->disponible = true;
-        $this->registrarAccio('retornat', "Material #{$this->id} retornat");
+        $this->registrarAccio("retornat");
     }
 
-    /**
-     * Representació en text de l'objecte Material.
-     */
     public function __toString(): string
     {
-        $estat = $this->disponible ? 'Disponible' : 'No disponible';
+        $estat = $this->disponible ? "Disponible" : "No disponible";
         return "[{$this->getTipus()}] #{$this->id} - {$this->titol} ({$this->autor}, {$this->anyPublicacio}) - {$estat}";
     }
 
-    // Getters obligatoris
     public function getId(): int
     {
         return $this->id;

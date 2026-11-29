@@ -2,13 +2,15 @@
 namespace App\Models;
 
 use App\Exceptions\MaterialNoTrobatException;
-use App\Exceptions\UsuariNoTrobatException;
 use App\Exceptions\MaterialNoDisponibleException;
 use App\Exceptions\MaterialNoPrestatException;
+use App\Exceptions\UsuariNoTrobatException;
 use App\Interfaces\Reservable;
+use BadMethodCallException;
+use DateTime;
 
 /**
- * Classe Biblioteca que centralitza la gestió de materials, usuaris i préstecs.
+ * Classe principal Biblioteca que gestiona materials, usuaris, préstecs i reserves.
  */
 class Biblioteca
 {
@@ -16,160 +18,202 @@ class Biblioteca
     private array $usuaris = [];
     private array $prestecs = [];
 
-    /**
-     * Afegeix un material al catàleg de la biblioteca.
-     */
+    public function __construct(private string $nom) {}
+
+    public function getNom(): string
+    {
+        return $this->nom;
+    }
+
     public function afegirMaterial(Material $material): void
     {
         $this->materials[$material->getId()] = $material;
     }
 
-    /**
-     * Afegeix un usuari al sistema de la biblioteca.
-     */
+    public function eliminarMaterial(int $id): bool
+    {
+        if (isset($this->materials[$id])) {
+            unset($this->materials[$id]);
+            return true;
+        }
+        return false;
+    }
+
+    public function cercarPerId(int $id): ?Material
+    {
+        return $this->materials[$id] ?? null;
+    }
+
+    public function cercarPerTitol(string $titol): array
+    {
+        return array_filter($this->materials, fn($m) => str_contains(strtolower($m->getTitol()), strtolower($titol)));
+    }
+
+    public function cercarPerAutor(string $autor): array
+    {
+        return array_filter($this->materials, fn($m) => str_contains(strtolower($m->getAutor()), strtolower($autor)));
+    }
+
+    public function llistarDisponibles(): array
+    {
+        return array_filter($this->materials, fn($m) => $m->isDisponible());
+    }
+
+    public function llistarPrestats(): array
+    {
+        return array_filter($this->materials, fn($m) => !$m->isDisponible());
+    }
+
+    public function llistarPerTipus(string $tipus): array
+    {
+        return array_filter($this->materials, fn($m) => strtolower($m->getTipus()) === strtolower($tipus));
+    }
+
+    public function llistarPrestecsActius(): array
+    {
+        return array_filter($this->prestecs, fn($p) => $p->estaActiu());
+    }
+
+    public function llistarReserves(): array
+    {
+        return array_filter($this->materials, fn($m) => $m instanceof Reservable && $m->estaReservat());
+    }
+
+    public function llistarPrestecsUsuari(int $usuariId): array
+    {
+        return array_filter($this->prestecs, fn($p) => $p->getUsuari()->__get('id') === $usuariId);
+    }
+
     public function afegirUsuari(Usuari $usuari): void
     {
-        $this->usuaris[$usuari->getId()] = $usuari;
+        $this->usuaris[$usuari->__get('id')] = $usuari;
     }
 
-    /**
-     * Retorna tots els materials registrats.
-     */
-    public function getMaterials(): array
+    public function cercarUsuari(int|string $identificador): ?Usuari
     {
-        return $this->materials;
-    }
-
-    /**
-     * Retorna tots els usuaris registrats.
-     */
-    public function getUsuaris(): array
-    {
-        return $this->usuaris;
-    }
-
-    /**
-     * Retorna tots els préstecs registrats.
-     */
-    public function getPrestecs(): array
-    {
-        return $this->prestecs;
-    }
-
-    /**
-     * Cerca un material pel seu ID. Llança excepció si no existeix.
-     */
-    public function cercarMaterialPerId(int $id): Material
-    {
-        if (!isset($this->materials[$id])) {
-            throw new MaterialNoTrobatException("El material amb ID {$id} no s'ha trobat.");
+        if (is_int($identificador)) {
+            return $this->usuaris[$identificador] ?? null;
         }
-        return $this->materials[$id];
-    }
-
-    /**
-     * Cerca un usuari pel seu ID. Llança excepció si no existeix.
-     */
-    public function cercarUsuariPerId(int $id): Usuari
-    {
-        if (!isset($this->usuaris[$id])) {
-            throw new UsuariNoTrobatException("L'usuari amb ID {$id} no s'ha trobat.");
+        foreach ($this->usuaris as $usuari) {
+            if (strcasecmp($usuari->__get('nom'), $identificador) === 0) {
+                return $usuari;
+            }
         }
-        return $this->usuaris[$id];
+        return null;
     }
 
-    /**
-     * Realitza un préstec d'un material a un usuari.
-     */
-    public function prestarMaterial(int $usuariId, int $materialId, int $diesTermini = 14): Prestec
+    public function prestarMaterial(int $materialId, int $usuariId, ?DateTime $dataPrestec = null): Prestec
     {
-        $usuari = $this->cercarUsuariPerId($usuariId);
-        $material = $this->cercarMaterialPerId($materialId);
+        $material = $this->cercarPerId($materialId);
+        if ($material === null) {
+            throw new MaterialNoTrobatException("No existeix cap material amb ID $materialId");
+        }
+
+        $usuari = $this->cercarUsuari($usuariId);
+        if ($usuari === null) {
+            throw new UsuariNoTrobatException("No existeix cap usuari amb ID $usuariId");
+        }
 
         if (!$material->isDisponible()) {
-            throw new MaterialNoDisponibleException($materialId, "El material ja està prestat.");
-        }
-
-        // Si està reservat, comprovar que el reserva el mateix usuari
-        if ($material instanceof Reservable && $material->estaReservat()) {
-            if ($material->getUsuariReserva() !== $usuari->getNom()) {
-                throw new MaterialNoDisponibleException($materialId, "El material està reservat per a un altre usuari.");
+            // Comprovar si està reservat pel mateix usuari
+            if ($material instanceof Reservable && $material->estaReservat() && $material->getUsuariReserva() === $usuari->__get('nom')) {
+                $material->cancelarReserva();
+            } else {
+                throw new MaterialNoDisponibleException($materialId, "El material ja està prestat o reservat per un altre usuari");
             }
-            $material->cancelarReserva();
         }
 
-        if (!$material->prestar()) {
-            throw new MaterialNoDisponibleException($materialId, "No s'ha pogut prestar el material.");
-        }
-
-        $prestecId = count($this->prestecs) + 1;
-        $prestec = new Prestec($prestecId, $usuari, $material, $diesTermini);
-        $this->prestecs[$prestecId] = $prestec;
+        $material->prestar();
+        $prestec = new Prestec($material, $usuari, 14, $dataPrestec);
+        $this->prestecs[] = $prestec;
+        $usuari->afegirPrestec($material);
 
         return $prestec;
     }
 
-    /**
-     * Retorna un material a partir de l'ID del préstec.
-     */
-    public function retornarMaterial(int $prestecId): void
+    public function retornarMaterial(int $materialId): float
     {
-        if (!isset($this->prestecs[$prestecId])) {
-            throw new MaterialNoPrestatException("El préstec amb ID {$prestecId} no existeix.");
+        $prestecActiu = null;
+        foreach ($this->prestecs as $prestec) {
+            if ($prestec->getMaterial()->getId() === $materialId && $prestec->estaActiu()) {
+                $prestecActiu = $prestec;
+                break;
+            }
         }
 
-        $prestec = $this->prestecs[$prestecId];
-        if (!$prestec->isActiu()) {
-            throw new MaterialNoPrestatException("Aquest préstec ja havia estat retornat.");
+        if ($prestecActiu === null) {
+            throw new MaterialNoPrestatException("El material amb ID $materialId no estava prestat");
         }
 
-        $prestec->retornar();
+        $multa = $prestecActiu->calcularMulta();
+        $prestecActiu->retornar();
+
+        return $multa;
     }
 
-    /**
-     * Reserva un material per a un usuari.
-     */
-    public function reservarMaterial(int $usuariId, int $materialId): void
+    public function reservarMaterial(int $materialId, int $usuariId): bool
     {
-        $usuari = $this->cercarUsuariPerId($usuariId);
-        $material = $this->cercarMaterialPerId($materialId);
+        $material = $this->cercarPerId($materialId);
+        if ($material === null) {
+            throw new MaterialNoTrobatException("No existeix cap material amb ID $materialId");
+        }
+
+        $usuari = $this->cercarUsuari($usuariId);
+        if ($usuari === null) {
+            throw new UsuariNoTrobatException("No existeix cap usuari amb ID $usuariId");
+        }
 
         if (!$material instanceof Reservable) {
-            throw new \Exception("Aquest tipus de material no admet reserves.");
+            throw new MaterialNoDisponibleException($materialId, "Les revistes no es poden reservar");
         }
 
-        if (!$material->reservar($usuari->getNom())) {
-            throw new MaterialNoDisponibleException($materialId, "El material ja té una reserva activa.");
+        return $material->reservar($usuari->__get('nom'));
+    }
+
+    public function __call(string $method, array $args): mixed
+    {
+        if (str_starts_with($method, 'get') && strlen($method) > 3) {
+            $target = substr($method, 3);
+            return match ($target) {
+                'Llibres' => $this->llistarPerTipus('Llibre'),
+                'Revistes' => $this->llistarPerTipus('Revista'),
+                'DVDs' => $this->llistarPerTipus('DVD'),
+                'Materials' => $this->materials,
+                'Usuaris' => $this->usuaris,
+                'Nom' => $this->nom,
+                default => throw new BadMethodCallException("Mètode inexistent: $method"),
+            };
         }
+        throw new BadMethodCallException("Mètode inexistent: $method");
     }
 
-    /**
-     * Cerca materials que coincideixin parcialment amb el títol.
-     */
-    public function cercarMaterialsPerTitol(string $titol): array
+    public function obtenirEstadistiques(): array
     {
-        return array_filter($this->materials, function (Material $m) use ($titol) {
-            return stripos($m->getTitol(), $titol) !== false;
-        });
-    }
+        $total = count($this->materials);
+        $disponibles = count($this->llistarDisponibles());
+        $prestats = count($this->llistarPrestats());
+        $reservats = count($this->llistarReserves());
 
-    /**
-     * Cerca materials per autor.
-     */
-    public function cercarMaterialsPerAutor(string $autor): array
-    {
-        return array_filter($this->materials, function (Material $m) use ($autor) {
-            return stripos($m->getAutor(), $autor) !== false;
-        });
-    }
+        $perTipus = [
+            'Llibre' => count($this->llistarPerTipus('Llibre')),
+            'Revista' => count($this->llistarPerTipus('Revista')),
+            'DVD' => count($this->llistarPerTipus('DVD')),
+        ];
 
-    /**
-     * Retorna només els materials que estan disponibles.
-     */
-    public function obtenirMaterialsDisponibles(): array
-    {
-        return array_filter($this->materials, function (Material $m) {
-            return $m->isDisponible();
-        });
+        $multesPendents = 0.0;
+        foreach ($this->prestecs as $prestec) {
+            if ($prestec->estaActiu()) {
+                $multesPendents += $prestec->calcularMulta();
+            }
+        }
+
+        return [
+            'total' => $total,
+            'disponibles' => $disponibles,
+            'prestats' => $prestats,
+            'reservats' => $reservats,
+            'perTipus' => $perTipus,
+            'multesPendents' => $multesPendents
+        ];
     }
 }

@@ -2,56 +2,103 @@
 namespace App\Models;
 
 use App\Exceptions\EmailInvalidException;
+use DateTime;
+use LogicException;
 
 /**
- * Classe Usuari que representa un usuari de la biblioteca.
+ * Classe Usuari que gestiona les dades dels usuaris, préstecs i notificacions.
  */
 class Usuari
 {
-    private string $email;
+    private DateTime $dataRegistre;
+    private array $materialsPrestats = [];
+    private array $notificacions = [];
 
-    /**
-     * Constructor de Usuari amb propietats promocionades i validació de correu.
-     */
     public function __construct(
         private int $id,
         private string $nom,
-        string $email
+        private string $email
     ) {
-        $this->setEmail($email);
+        $this->validarEmail($email);
+        $this->dataRegistre = new DateTime();
     }
 
-    public function getId(): int
-    {
-        return $this->id;
-    }
-
-    public function getNom(): string
-    {
-        return $this->nom;
-    }
-
-    public function getEmail(): string
-    {
-        return $this->email;
-    }
-
-    /**
-     * Estableix i valida el correu electrònic llançant una excepció si no és vàlid.
-     */
-    public function setEmail(string $email): void
+    private function validarEmail(string $email): bool
     {
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            throw new EmailInvalidException("El correu electrònic '{$email}' no té un format vàlid.");
+            throw new EmailInvalidException("L'email '$email' no té un format vàlid");
         }
-        $this->email = $email;
+        return true;
     }
 
-    /**
-     * Representació en text de l'usuari.
-     */
+    public function __get(string $propietat): mixed
+    {
+        return match ($propietat) {
+            'id' => $this->id,
+            'nom' => $this->nom,
+            'email' => $this->email,
+            'dataRegistre' => $this->dataRegistre,
+            default => null,
+        };
+    }
+
+    public function __set(string $propietat, mixed $valor): void
+    {
+        if ($propietat === 'email') {
+            $this->validarEmail($valor);
+            $this->email = $valor;
+        } else {
+            throw new LogicException("No està permès modificar la propietat '$propietat'");
+        }
+    }
+
+    public function __sleep(): array
+    {
+        // Serialitza totes les propietats excepte $notificacions
+        return ['id', 'nom', 'email', 'dataRegistre', 'materialsPrestats'];
+    }
+
+    public function __wakeup(): void
+    {
+        // Reinicialitza $notificacions com a array buit
+        $this->notificacions = [];
+    }
+
     public function __toString(): string
     {
-        return "Usuari #{$this->id} - {$this->nom} ({$this->email})";
+        $numPrestecs = count($this->materialsPrestats);
+        return "{$this->nom} <{$this->email}> - {$numPrestecs} préstecs";
+    }
+
+    public function afegirPrestec(Material $material): void
+    {
+        $this->materialsPrestats[$material->getId()] = $material;
+    }
+
+    public function eliminarPrestec(int $materialId): void
+    {
+        unset($this->materialsPrestats[$materialId]);
+    }
+
+    public function getMaterialsPrestats(): array
+    {
+        return $this->materialsPrestats;
+    }
+
+    public function getNumeroMaterialsPrestats(): int
+    {
+        return count($this->materialsPrestats);
+    }
+
+    public function afegirNotificacio(string $missatge): void
+    {
+        $this->notificacions[] = $missatge;
+    }
+
+    public function obtenirNotificacions(): array
+    {
+        $notifs = $this->notificacions;
+        $this->notificacions = [];
+        return $notifs;
     }
 }
